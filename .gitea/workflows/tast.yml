@@ -1,4 +1,4 @@
-name: "Terraform Full - reusable"
+name: "Test"
 
 on:
   workflow_dispatch:
