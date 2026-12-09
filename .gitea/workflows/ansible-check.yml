@@ -1,7 +1,7 @@
 name: "Ansible Check (Lint + Local)"
 
 on:
-  pull_request: # This will run on PRs to validate Ansible code before merging
+  pull_request:     # This will run on PRs to validate Ansible code before merging
   workflow_dispatch:  # This enables the "Run workflow" button in the UI
 
 jobs:
@@ -9,4 +9,3 @@ jobs:
     uses: admin/reusable-workflows/.gitea/workflows/reusable-ansible-check.yml@main
     with:
       ansible_playbook_path: "ansible/playbook.yml"
-            
