@@ -17,6 +17,14 @@ on:
         description: "VM name ( e.g. dev01 / prod01 ) must match tfvars file, e.g. dev01.tfvars / prod01.tfvars"
         required: true
 
+env:
+  ENV: ${{ inputs.environment }}
+  VM_NAME: ${{ inputs.vm_name }}
+  WORKING_DIR: "terraform/env/${{ inputs.environment }}"
+  TFVARS_FILE: "${{ inputs.vm_name }}.tfvars"
+  STATE_KEY: "state/${{ inputs.environment }}/${{ inputs.vm_name }}/terraform.tfstate"
+  PLAN_KEY: "plan/${{ inputs.environment }}/${{ inputs.vm_name }}"
+
 jobs:
   # -------------------------------------------------------------------
   # Job 0:Validate tfvars exists
