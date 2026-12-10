@@ -1,4 +1,4 @@
-name: "TF apply openbaod - reusable"
+name: "reusable - TF apply openbaod"
 
 on:
   workflow_dispatch:

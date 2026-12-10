@@ -1,4 +1,4 @@
-name: "TF destroy - reusable"
+name: "reusable - TF destroy"
 
 on:
   workflow_dispatch:
