@@ -19,7 +19,7 @@ on:
 
 jobs:
   terrafrom-apply:
-    uses: admin/reusable-workflows/.gitea/workflows/terrafrom-apply-openbao.yml@main
+    uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terrafrom-apply-openbao.yml@main
     with:
       environment: ${{ inputs.environment }}
       vm_name: ${{ inputs.vm_name }}
