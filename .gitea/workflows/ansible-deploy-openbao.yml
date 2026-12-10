@@ -61,7 +61,7 @@ jobs:
   ansible-linting:
     uses: admin/reusable-linting/.gitea/workflows/ansible_lint.yaml@main
     with:
-      ANSIBLE_FILE: "ansible/playbook.yml"    
+      ANSIBLE_FILE: "ansible/playbook.yml"
 
   # -------------------------------------------------------------------
   # Job 1: deploy ansible roles
@@ -151,7 +151,7 @@ jobs:
           # Fetch Ansible SSH private key
           PUB=$(curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
             "${VAULT_ADDR}/v1/homelab/data/ansible")
-          ANSIBLE_SSH_private_KEY=$(echo "$PUB" | jq -r '.data.data.ssh_private_key // empty')
+          ANSIBLE_SSH_PRIVATE_KEY=$(echo "$PUB" | jq -r '.data.data.ssh_private_key // empty')
 
           [ -n "$ANSIBLE_SSH_PRIVATE_KEY" ] || { echo "Public key empty"; exit 1; }
 
@@ -191,14 +191,14 @@ jobs:
         working-directory: ${{ env.WORKING_DIR }}
         run: |
           IP=$(terraform output -raw vm_ip)
-          echo "vm_ip=$IP" >> $GITHUB_OUTPUT
+          echo "vm_ip=$IP" >> "$GITHUB_OUTPUT"
 
       # -------------------------------------------------------------------
       # Wait for SSH
       # -------------------------------------------------------------------
       - name: Wait for SSH
         run: |
-          TIMEOUT=${{ inputs.ssh_wait_timeout_seconds }}
+          TIMEOUT=200
           ELAPSED=0
           INTERVAL=10
           while [ $ELAPSED -lt $TIMEOUT ]; do
@@ -207,7 +207,7 @@ jobs:
               exit 0
             fi
             echo "Waiting for SSH... ($ELAPSED/$TIMEOUT seconds)"
-            sleep $INTERVAL
+            sleep "$INTERVAL"
             ELAPSED=$((ELAPSED + INTERVAL))
           done
           echo "::error:: SSH not ready after $TIMEOUT seconds"
@@ -238,4 +238,4 @@ jobs:
       - name: Ansible Deploy
         run: |
           ANSIBLE_HOST_KEY_CHECKING=False \
-          ansible-playbook -i inventory.ini ${{ inputs.ansible_playbook_path }}
+          ansible-playbook -i inventory.ini "$ANSiBLE_FILE"
