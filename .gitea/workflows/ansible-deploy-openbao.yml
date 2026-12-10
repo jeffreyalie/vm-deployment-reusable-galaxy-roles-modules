@@ -241,4 +241,4 @@ jobs:
       - name: Ansible Deploy
         run: |
           ANSIBLE_HOST_KEY_CHECKING=False \
-          ansible-playbook -i inventory.ini "$ANSiBLE_FILE"
+          ansible-playbook -i inventory.ini "$ANSIBLE_FILE"
