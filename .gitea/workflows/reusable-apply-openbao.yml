@@ -54,6 +54,7 @@ jobs:
   # Job 1 Terraform plan apload and apply
   # ----------------------------------------------------------------
   terrafrom-apply:
+    needs: terraform-linting
     uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terrafrom-apply-openbao.yml@main
     with:
       environment: ${{ inputs.environment }}
