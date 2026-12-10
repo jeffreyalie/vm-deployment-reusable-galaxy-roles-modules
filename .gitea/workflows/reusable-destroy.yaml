@@ -12,14 +12,41 @@ on:
           - '-- select --'
           - dev
           - prod
-
       vm_name:
         description: "VM name ( e.g. dev01 / prod01 ) must match tfvars file, e.g. dev01.tfvars / prod01.tfvars"
         required: true
+      confirm_destroy:
+        description: "Type 'yes' to confirm destroy"
+        required: true
+
 
 jobs:
-  terrafrom-apply:
-    uses: admin/reusable-workflows/.gitea/workflows/terrafrom-destroy.yml@main
+  # -------------------------------------------------------------------
+  # Job 0:Validate tfvars exists
+  # -------------------------------------------------------------------
+  tfvar-check:
+    if: ${{ inputs.environment != '-- select --' && inputs.confirm_destroy == 'yes' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Validate tfvars exists
+        working-directory: ${{ env.WORKING_DIR }}
+
+        run: |
+          if [ ! -f "$TFVARS_FILE" ]; then
+            echo "::error:: tfvars file not found: $TFVARS_FILE"
+            exit 1
+          fi
+
+  # ----------------------------------------------------------------
+  # Job 1: Plan and upload to S3
+  # ----------------------------------------------------------------
+  terraform-apply:
+    needs: tfvar-check
+    uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terrafrom-destroy.yml@main
     with:
       environment: ${{ inputs.environment }}
       vm_name: ${{ inputs.vm_name }}
@@ -30,5 +57,5 @@ jobs:
       S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
       LXD_CLIENT_CERT: ${{ secrets.LXD_CLIENT_CERT }}
       LXD_CLIENT_KEY: ${{ secrets.LXD_CLIENT_KEY }}
-      LXD_ADDRESS: ${{ secrets.LXD_CLIENT_KEY }}
+      LXD_ADDRESS: ${{ secrets.LXD_ADDRESS }}
       ANSIBLE_SSH_PUBLIC_KEY: ${{ secrets.ANSIBLE_SSH_PUBLIC_KEY }}
