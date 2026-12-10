@@ -63,7 +63,7 @@ jobs:
   # ----------------------------------------------------------------
   terrafrom-apply:
     needs: terraform-linting
-    uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terrafrom-apply-openbao.yml@main
+    uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terraform-apply-openbao.yml@main
     with:
       environment: ${{ inputs.environment }}
       vm_name: ${{ inputs.vm_name }}
