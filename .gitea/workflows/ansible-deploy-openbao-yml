@@ -30,11 +30,32 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+
       - name: Checkout Repo
         uses: actions/checkout@v4
 
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ansible netcat-openbsd git
+
       # -------------------------------------------------------------------
-      # Login to openbao - fetch lxd certs and aws secrets
+      # Install Ansible Roles
+      # -------------------------------------------------------------------
+      - name: Install Ansible Roles
+        run: |
+          if [ -f ansible/requirements.yml ]; then
+            echo "requirements.yml found, installing roles..."
+            ansible-galaxy role install --force -r ansible/requirements.yml
+          else
+            echo "No requirements.yml found, skipping..."
+          fi
+
+      # -------------------------------------------------------------------
+      # Login to openbao - fetch aws secrets and ansible private key
       # -------------------------------------------------------------------
       - name: Login to OpenBao - fetch lxd certs - aws secrets
 
@@ -98,60 +119,14 @@ jobs:
           unset PUB
 
       # -------------------------------------------------------------------
-      # Install Dependencies
-      # -------------------------------------------------------------------
-      - name: Install Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ansible netcat-openbsd git
-
-      # -------------------------------------------------------------------
-      # Install Ansible Roles
-      # -------------------------------------------------------------------
-      - name: Install Ansible Roles
-        run: |
-          if [ -f ansible/requirements.yml ]; then
-            echo "requirements.yml found, installing roles..."
-            ansible-galaxy role install --force -r ansible/requirements.yml
-          else
-            echo "No requirements.yml found, skipping..."
-          fi
-
-      # -------------------------------------------------------------------
-      # Set Variables
-      # -------------------------------------------------------------------
-      - name: Set Variables
-        id: vars
-        run: |
-          ENV="${{ inputs.environment }}"
-          VM="${{ inputs.vm_name }}"
-          echo "env=$ENV"                                        >> $GITHUB_OUTPUT
-          echo "vm_name=$VM"                                     >> $GITHUB_OUTPUT
-          echo "working_dir=terraform/env/${ENV}"                >> $GITHUB_OUTPUT
-          echo "state_key=state/${ENV}/${VM}/terraform.tfstate"  >> $GITHUB_OUTPUT
-
-      # -------------------------------------------------------------------
-      # Setup Terraform
-      # -------------------------------------------------------------------
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ inputs.terraform_version }}
-
-
-      # -------------------------------------------------------------------
       # Init (S3 backend on SeaweedFS)
-      # Non-secret settings go in a generated backend.hcl file. The access and
-      # secret keys come from the job-level AWS_* environment variables.
       # -------------------------------------------------------------------
       - name: Terraform Init
-        working-directory: ${{ steps.vars.outputs.working_dir }}
-        env:
-          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
           cat > backend.hcl <<EOF
           bucket = "tfstate"
-          key    = "${{ steps.vars.outputs.state_key }}"
+          key    = "$STATE_KEY"
           region = "us-east-1"
 
           endpoints = { s3 = "${S3_ENDPOINT}" }
@@ -172,7 +147,7 @@ jobs:
       # -------------------------------------------------------------------
       - name: Get VM IP
         id: tfout
-        working-directory: ${{ steps.vars.outputs.working_dir }}
+        working-directory: ${{ env.WORKING_DIR }}
         run: |
           IP=$(terraform output -raw vm_ip)
           echo "vm_ip=$IP" >> $GITHUB_OUTPUT
