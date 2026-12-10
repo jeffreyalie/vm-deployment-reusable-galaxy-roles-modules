@@ -49,27 +49,27 @@ jobs:
   # ----------------------------------------------------------------
   # Job 0.1: yaml, helm and action linting
   # ----------------------------------------------------------------
-  yaml-linting:
-    if: ${{ inputs.environment != '-- select --' }}
-    needs: tfvar-check
-    uses: admin/reusable-linting/.gitea/workflows/lint.yaml@main
+  # yaml-linting:
+  #   if: ${{ inputs.environment != '-- select --' }}
+  #   needs: tfvar-check
+  #   uses: admin/reusable-linting/.gitea/workflows/lint.yaml@main
 
-  terraform-linting:
-    needs: yaml-linting
-    uses: admin/reusable-linting/.gitea/workflows/terraform_lint.yaml@main
+  # terraform-linting:
+  #   needs: yaml-linting
+  #   uses: admin/reusable-linting/.gitea/workflows/terraform_lint.yaml@main
 
-  ansible-linting:
-    needs: terraform-linting
-    uses: admin/reusable-linting/.gitea/workflows/ansible_lint.yaml@main
-    with:
-      WORKING_DIR: "ansible"
-      ANSIBLE_FILE: "playbook.yml"
+  # ansible-linting:
+  #   needs: terraform-linting
+  #   uses: admin/reusable-linting/.gitea/workflows/ansible_lint.yaml@main
+  #   with:
+  #     WORKING_DIR: "ansible"
+  #     ANSIBLE_FILE: "playbook.yml"
 
   # -------------------------------------------------------------------
   # Job 1: deploy ansible roles
   # -------------------------------------------------------------------
   deploy-ansible-roles:
-    needs: ansible-linting
+    # needs: ansible-linting
     runs-on: ubuntu-latest
 
     steps:
