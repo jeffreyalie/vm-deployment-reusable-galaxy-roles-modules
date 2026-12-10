@@ -151,15 +151,22 @@ jobs:
           unset AWS_SECRET
 
           # Fetch Ansible SSH private key
-          PUB=$(curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
-            "${VAULT_ADDR}/v1/homelab/data/ansible")
-          ANSIBLE_SSH_PRIVATE_KEY=$(echo "$PUB" | jq -r '.data.data.ssh_private_key // empty')
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
 
-          [ -n "$ANSIBLE_SSH_PRIVATE_KEY" ] || { echo "Public key empty"; exit 1; }
+          curl -fsSk -H "X-Vault-Token: ${VAULT_TOKEN}" \
+            "${VAULT_ADDR}/v1/homelab/data/ansible" \
+            | jq -er '.data.data.ssh_private_key' > ~/.ssh/id_ed25519
 
-          # Export for subsequent workflow steps
-          echo "ANSIBLE_SSH_PRIVATE_KEY=$ANSIBLE_SSH_PRIVATE_KEY" >> "$GITHUB_ENV"
-          unset PUB
+          chmod 600 ~/.ssh/id_ed25519
+
+          [ -s ~/.ssh/id_ed25519 ] || {
+            echo "ERROR: empty ssh_private_key"
+            exit 1
+          }
+
+          echo "Ansible SSH private key fetched successfully"
 
       # -------------------------------------------------------------------
       # Init (S3 backend on SeaweedFS)
@@ -167,6 +174,11 @@ jobs:
       - name: Terraform Init
         working-directory: ${{ env.WORKING_DIR }}
         run: |
+
+          : "${S3_ENDPOINT:?S3_ENDPOINT is missing}"
+          : "${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID is missing}"
+          : "${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY is missing}"
+          
           cat > backend.hcl <<EOF
           bucket = "tfstate"
           key    = "$STATE_KEY"
@@ -214,17 +226,6 @@ jobs:
           done
           echo "::error:: SSH not ready after $TIMEOUT seconds"
           exit 1
-
-      # -------------------------------------------------------------------
-      # Setup SSH Key
-      # Written from GITHUB_ENV populated by Fetch Secrets above.
-      # -------------------------------------------------------------------
-      - name: Setup SSH Key
-        run: |
-          mkdir -p ~/.ssh
-          echo "$ANSIBLE_SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          chmod 700 ~/.ssh
 
       # -------------------------------------------------------------------
       # Create Inventory
