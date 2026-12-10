@@ -19,6 +19,13 @@ on:
         description: "Type 'yes' to confirm destroy"
         required: true
 
+env:
+  ENV: ${{ inputs.environment }}
+  VM_NAME: ${{ inputs.vm_name }}
+  WORKING_DIR: "terraform/env/${{ inputs.environment }}"
+  TFVARS_FILE: "${{ inputs.vm_name }}.tfvars"
+  STATE_KEY: "state/${{ inputs.environment }}/${{ inputs.vm_name }}/terraform.tfstate"
+  PLAN_KEY: "plan/${{ inputs.environment }}/${{ inputs.vm_name }}"
 
 jobs:
   # -------------------------------------------------------------------
