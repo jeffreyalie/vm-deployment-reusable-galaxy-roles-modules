@@ -59,7 +59,7 @@ jobs:
     uses: admin/reusable-linting/.gitea/workflows/terraform_lint.yaml@main
 
   # ----------------------------------------------------------------
-  # Job 1 Terraformplan and upload
+  # Job 1 Terraform plan and upload
   # ----------------------------------------------------------------
   terraform-plan:
     if: ${{ inputs.environment != '-- select --' }}
