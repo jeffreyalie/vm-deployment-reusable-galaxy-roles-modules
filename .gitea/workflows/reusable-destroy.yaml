@@ -53,7 +53,7 @@ jobs:
   # ----------------------------------------------------------------
   terraform-apply:
     needs: tfvar-check
-    uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terrafrom-destroy.yml@main
+    uses: admin/reusable-workflows-vm-deployment/.gitea/workflows/terraform-destroy.yml@main
     with:
       environment: ${{ inputs.environment }}
       vm_name: ${{ inputs.vm_name }}
