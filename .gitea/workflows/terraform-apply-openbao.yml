@@ -70,8 +70,8 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v4
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      # - name: Setup Terraform
+      #   uses: hashicorp/setup-terraform@v3
 
       # -------------------------------------------------------------------
       # Login to openbao - fetch lxd certs and aws secrets
@@ -243,8 +243,8 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v4
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      # - name: Setup Terraform
+      #   uses: hashicorp/setup-terraform@v3
 
       # -------------------------------------------------------------------
       # Login to openbao - fetch lxd certs and aws secrets
