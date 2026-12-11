@@ -1,6 +1,6 @@
 module "vm" {
-  # source = "../../modules/lxd-vm" # -- using local path for development/testing
-  source = "git::http://gitea.local/admin/reusable-modules.git//modules/lxd-vm?ref=main"
+  source = "../../modules/lxd-vm" # -- using local path for development/testing
+  # source = "git::http://gitea.local/admin/reusable-modules.git//modules/lxd-vm?ref=main"
 
   vm_name                = var.vm_name
   os_type                = var.os_type
@@ -14,4 +14,7 @@ module "vm" {
   disk_size              = var.disk_size
   cpu_count              = var.cpu_count
   memory_size            = var.memory_size
+  nameservers            = var.nameservers
+  static_ip              = var.static_ip
+  gateway                = var.gateway
 }

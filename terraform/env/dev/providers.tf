@@ -15,7 +15,7 @@ terraform {
 }
 
 # ---------------------------------------------------------------------------
-# LXD Provider (fully secret-driven)
+# LXD Provider - will pick up certificate files from ~/.config/lxc/ for authentication defined in workflow secrets LXD_CLIENT_CERT and LXD_CLIENT_KEY
 # ---------------------------------------------------------------------------
 provider "lxd" {
   accept_remote_certificate    = true

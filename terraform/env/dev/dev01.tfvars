@@ -9,6 +9,12 @@
 # Paste your ansible user's SSH public key here
 # ansible_ssh_public_key = "ssh-ed25519 AAAA... user@host"
 
+# DHCP: just omit static_ip
+# Static IP
+# static_ip   = "10.206.213.250/24"
+# gateway     = "10.206.213.1"
+# nameservers = ["8.8.8.8", "1.1.1.1"]
+
 storage_pool = "default"
 image        = "ubuntu-26.04-vm"
 os_type      = "ubuntu-vm"
