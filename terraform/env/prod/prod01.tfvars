@@ -10,7 +10,6 @@
 # ansible_ssh_public_key = "ssh-ed25519 AAAA... user@host"
 
 # DHCP: just omit static_ip
-Static IP
 static_ip   = "10.206.213.5/24"
 gateway     = "10.206.213.1"
 nameservers = ["10.206.213.250", "8.8.8.8", "1.1.1.1"]
