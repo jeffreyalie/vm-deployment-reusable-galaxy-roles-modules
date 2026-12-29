@@ -1,16 +1,16 @@
-# Infrastructure Archtecture
+# Infrastructure Architecture
 
-* Infrastructure Archtecture VM Deployment - GHA workflows - terraform modules - ansible roles / galaxy
-  - Both - Local and reusable -  GHA workflows - terraform modules - ansible roles / galaxy
-  - Infrastructure Archtecture VM Deployment - Gitea - Gitea runner - terraform - ansible - LXD - seaweed (S3) - openbao (vault)
+* Infrastructure Architecture - VM deployment - Gitea Actions workflows - Terraform modules - Ansible roles / Galaxy
+  - Local and reusable Gitea workflows, Terraform modules, and Ansible Galaxy roles
+  - Gitea - Gitea Act Runner - Terraform - Ansible - LXD - SeaweedFS (S3-compatible storage) - OpenBao
 
-# Infrastructure Secrets Archtecture
+# Infrastructure Secrets Architecture
 
-* Infrastructure Secrets Archtecture VM Deployment - Gitea - Gitea runner - terraform - ansible - LXD - seaweed (S3) - openbao (vault) [Vault level secreats]
+* Infrastructure Secrets Architecture - Gitea Actions - Gitea Act Runner - Terraform - Ansible - LXD - SeaweedFS (S3) - OpenBao
 
 ## Summary
 
-Deploy Ubuntu 24.04 virtual machines on LXD via Terraform (module-based), configure them with Ansible roles, all driven by local Gitea CI/CD workflows.
+Deploy Ubuntu virtual machines on LXD using Terraform, configure them with Ansible, and orchestrate the workflow through Gitea Actions. GitHub is used as a backup mirror; it is not the CI/CD platform for this repository.
 
 ---
 
@@ -19,8 +19,8 @@ Deploy Ubuntu 24.04 virtual machines on LXD via Terraform (module-based), config
 Overview
 * [Summary](#summary)
 * [Folder Structure](#folder-structure)
-* [Infrastructure Archtecture - GHA - terraform - ansible - LXD - seaweed (S3) - Org level secrets](#infrastructure-archtecture---gha---terraform---ansible---lxd---seaweed-s3---org-level-secrets)
-* [Infrastructure Archtecture - GHA - terraform - ansible - LXD - seaweed (S3) - openbao (vault)](#infrastructure-archtecture---gha---terraform---ansible---lxd---seaweed-s3---openbao-vault)
+* [Infrastructure Architecture - Gitea - Terraform - Ansible - LXD - SeaweedFS - organization-level secrets](#infrastructure-architecture---gitea---terraform---ansible---lxd---seaweedfs---organization-level-secrets)
+* [Infrastructure Architecture - Gitea - Terraform - Ansible - LXD - SeaweedFS - OpenBao](#infrastructure-architecture---gitea---terraform---ansible---lxd---seaweedfs---openbao)
 
 Details
 * [Prerequisites](#prerequisites)
@@ -39,387 +39,418 @@ Details
 
 ## Summary
 
-This repository implements a complete adminstructure-as-code solution that:
+This repository provides an infrastructure-as-code solution that:
 
-- Provisions Ubuntu 24.04 VMs on LXD using Terraform with a reusable `lxd-vm` module
-- Configures VMs with cloud-init for automated setup
-- Deploys applications via Ansible playbooks — supporting both **local roles** and **self-hosted Ansible Galaxy roles**
-- Manages environments (dev/prod) with separate state management per VM in Seaweed
-- Provides CI/CD automation through Gitea Actions workflows, calling **shared reusable workflows**
+- Provisions Ubuntu VMs on LXD using Terraform and the in-repository `lxd-vm` module.
+- Uses cloud-init to configure the VM hostname, network, Ansible account, SSH access, and initial packages.
+- Configures VMs with a hybrid Ansible role strategy: local roles and reusable roles installed from self-hosted Gitea repositories.
+- Separates Terraform state by environment and VM in the SeaweedFS S3-compatible backend.
+- Runs automation through Gitea Actions workflows in `.gitea/workflows/`.
+- Supports two credential-delivery patterns: OpenBao AppRole and Gitea organization/repository secrets.
+- Uses GitHub as a backup repository mirror only. Gitea remains the source of CI/CD execution.
 
-**Two reusable GHA workflow are supported:**
+**Two workflow/secret strategies are present:**
 
-| Strategy | Repo | When to use |
+| Strategy | Workflow files | Secret source | When to use |
+|---|---|---|---|
+| **OpenBao** | `*-openbao.yml` and reusable OpenBao callers | OpenBao KV v2, authenticated with Gitea secrets for AppRole | Centralized secret storage and runtime retrieval |
+| **Gitea secrets** | `*-secrets.yml` and reusable secrets callers | Gitea Actions secrets | Alternative when credentials are managed directly by Gitea |
+
+**Terraform module strategy:**
+
+| Strategy | Source | Current status |
 |---|---|---|
-| ✅ **Default** — OpenBao (Vault) | `gitea.local/admin/reusable-workflows-vault` | Production-grade, dynamic short-lived secrets |
-| 🔁 **Alternate** — Repo-level secrets | `gitea.local/admin/reusable-workflows` | Simpler setup, static secrets in Gitea org |
+| **Local module** | `terraform/modules/lxd-vm/` | Active in both `dev` and `prod` environment configurations |
+| Reusable Gitea module | `git::http://gitea.local/admin/reusable-modules.git//modules/lxd-vm?ref=main` | Documented as an available alternative, but commented out in both environment `main.tf` files |
 
-**Two Terraform module strategies are supported:**
+**Ansible role strategy:**
 
-| Strategy | Source | When to use |
+| Strategy | Source | Roles |
 |---|---|---|
-| ✅ **Default** — Reusable module | `admin/reusable-modules` on Gitea | Shared, version-controlled, consistent across repos |
-| 🔧 **Local** — In-repo module | `terraform/modules/lxd-vm/` | When you need to customise the module for this repo |
-
-**Two types of ansible roles - Hybrid role strategy - Local and Galaxy**
-
-| Strategy | Source | When to use |
-|---|---|---|
-| ✅ **Local** — Local | ansible/roles/common/ and docker | local folders |
-| ✅ **Galaxy** — In-repo module | `gitea.local/admin/reusable-ansible-galaxy-role-curl` | reusable gitea repos |
+| **Local** | `ansible/roles/` | `common`, `docker` |
+| **Reusable Gitea Galaxy roles** | `ansible/requirements.yml` | `curl`, `vim`, `htop` |
 
 ---
 
 ## Folder Structure
 
-```
+The following reflects the repository's current layout:
+
+```text
 .
 ├── .gitea/
 │   └── workflows/
-│       ├── terraform-check.yml         # fmt + validate + tflint (PR trigger)
-│       ├── terraform-plan.yml          # plan only (manual trigger)
-│       ├── terraform-apply.yml         # apply (manual trigger)
-│       ├── terraform-destroy.yml       # destroy with confirmation gate (manual trigger)
-│       ├── ansible-check.yml           # lint + syntax check (PR trigger)
-│       └── ansible-deploy.yml          # run playbook against VM (manual trigger)
-├── terraform/
-│   ├── env/
-│   │   ├── dev/
-│   │   │   ├── backend.tf              # S3 (seaweed) backend — empty config, filled at init
-│   │   │   ├── providers.tf            # LXD provider + Terraform version constraints
-│   │   │   ├── main.tf                 # Calls reusable-modules (default) or local module
-│   │   │   ├── variables.tf            # All input variables for this environment
-│   │   │   ├── outputs.tf              # VM name, IP, MAC, SSH command
-│   │   │   └── dev01.tfvars            # Per-VM resource config (committed, no secrets)
-│   │   └── prod/
-│   │       ├── backend.tf
-│   │       ├── providers.tf
-│   │       ├── main.tf                 # Uses local module path (for customisation)
-│   │       ├── variables.tf
-│   │       ├── outputs.tf
-│   │       └── prod01.tfvars
-│   └── modules/
-│       └── lxd-vm/                     # Local module — use when customising from reusable-modules
-│           ├── main.tf
-│           ├── variables.tf
-│           ├── outputs.tf
-│           └── cloud-init/
-│               └── user-data.yaml
+│       ├── ansible-deploy-openbao.yml
+│       ├── ansible-deploy-secrets.yml
+│       ├── reusable-ansible-openbao.yml
+│       ├── reusable-ansible-secrets.yml
+│       ├── reusable-apply-openbao.yml
+│       ├── reusable-apply-secret.yaml
+│       ├── reusable-destroy.yaml
+│       ├── terraform-apply-openbao.yml
+│       ├── terraform-apply-secrets.yml
+│       └── terraform-destroy.yaml
 ├── ansible/
-│   ├── inventory.yml                   # Dynamic inventory via VM_IP env var
-│   ├── playbook.yml                    # Entry playbook: local roles + Galaxy roles
-│   ├── requirements.yml                # Galaxy roles sourced from self-hosted Gitea
-│   └── roles/                          # Local roles (not managed by Galaxy)
+│   ├── inventory.yml
+│   ├── playbook.yml
+│   ├── requirements.yml
+│   └── roles/
 │       ├── common/
-│       │   └── tasks/main.yml          # apt cache + base packages
+│       │   └── tasks/
+│       │       └── main.yml
 │       └── docker/
-│           └── tasks/main.yml          # Docker CE install from upstream repo
-└── .gitignore
+│           └── tasks/
+│               └── main.yml
+└── terraform/
+    ├── env/
+    │   ├── dev/
+    │   │   ├── backend.tf
+    │   │   ├── dev01.tfvars
+    │   │   ├── main.tf
+    │   │   ├── outputs.tf
+    │   │   ├── providers.tf
+    │   │   └── variables.tf
+    │   └── prod/
+    │       ├── backend.tf
+    │       ├── prod01.tfvars
+    │       ├── main.tf
+    │       ├── outputs.tf
+    │       ├── providers.tf
+    │       └── variables.tf
+    └── modules/
+        └── lxd-vm/
+            ├── main.tf
+            ├── outputs.tf
+            ├── variables.tf
+            └── cloud-init/
+                ├── network-config.yaml.tftpl
+                └── user-data.yaml
 ```
 
-### Infrastructure Archtecture - GHA - terraform - ansible - LXD - seaweed (S3) - Org level secrets
+### Infrastructure Architecture - Gitea - Terraform - Ansible - LXD - SeaweedFS - organization-level secrets
 
+```text
+ Developer
+    |
+    | Push / pull request / workflow dispatch
+    v
++------------------------------------------------+
+| Gitea repository                               |
+| Terraform, Ansible, .gitea/workflows           |
+|                                                |
+| Gitea organization secrets (alternate mode):  |
+| LXD_ADDRESS                                    |
+| LXD_CLIENT_CERT / LXD_CLIENT_KEY               |
+| S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY    |
+| ANSIBLE_SSH_PUBLIC_KEY                         |
+| ANSIBLE_SSH_PRIVATE_KEY                        |
++------------------------+-----------------------+
+                         |
+                         v
++------------------------------------------------+
+| Gitea Act Runner                               |
+| Executes Gitea Actions workflows               |
+|                                                |
+| Terraform plan / apply / destroy               |
+| Ansible lint / deploy                          |
++-----------+----------------------+-------------+
+            |                      |
+            | Terraform state      | Terraform resources
+            v                      v
++----------------------+   +----------------------+
+| SeaweedFS            |   | LXD host              |
+| S3-compatible        |   | LXD API               |
+| Terraform state      |   +----------+-----------+
++----------------------+              |
+                                      v
+                             +----------------------+
+                             | Ubuntu VM            |
+                             | cloud-init           |
+                             | ansible user / SSH   |
+                             +----------+-----------+
+                                        ^
+                                        |
+                                   Ansible
 ```
- Developer / GitHub Actions Runner
- ----main commands----
- terraform plan / apply
- ansible-playbook
- ---------------------
 
+### Infrastructure Architecture - Gitea - Terraform - Ansible - LXD - SeaweedFS - OpenBao
 
- Gitea / Developer
- ┌─────────────────────────────────────────┐
- │  Terraform, ansible                     │ ----------------------------(Org level secrets for rubber)
- |  GHA workflows, roles                   │                                    ANSIBLE_SSH_PRIVATE_KEY 
- |                                         |                                    ANSIBLE_SSH_PUBLIC_KEY
- |                                         |                                    LXD_ADDRESS
- |                                         |                                    LXD_CLIENT_CERT
- |                                         |                                    LXD_CLIENT_KEY
- |                                         |                                    S3_ACCESS_KEY
- |                                         |                                    S3_BUCKET
- |                                         |                                    S3_ENDPOINT
- |                                         |                                    S3_SECRET_KEY 
- |                                         |     
- └─────────────────┬───────────────────────┘
-                   │
-                   |
-                   |
-                   ▼
- ┌───────────────────────────────────────────┐
- │        Runner / Developer                 │  ----------------------- (Runner picks secrets from Openbao )
- |                                           |                          (Developer picks from env variables)
- |       (Docker-based, LXD VM)              |  
- |                                           |                             
- |                                           |                           
- |                                           |
- └───────┬───────────────────────────┬───────┘
-         │                           │
-         |                           |
-         |                           |
-Terraform│ plan / apply              │Ansible-playbook
-         |                           |
-         |                           |       
-         ▼                           |
- ┌─────────────────┐                 |               
- │      Seaweed    │                 |
- │    backend s3   │                 |
- │    (TF state)   │                 |
- └─────────────────┘                 |
-         │                           |      
-         │                           |
-         │                           |
- ┌─────────────────┐                 |               
- │   LXD / KVM     │                 |
- │  (localhost:    │                 |       
- │    8443)        │                 |      
- └─────────────────┘                 |
-         |                           |
-         |                           |
-         |                           |
- ┌─────────────────┐                 |       
- │  Target VM      │                 |      
- │  Ubuntu 26.04   │ +---------------+                   
- │With ansible user|
- └─────────────────┘
-
+```text
+ Developer
+    |
+    | Push / pull request / workflow dispatch
+    v
++------------------------------------------------+
+| Gitea repository                               |
+| Terraform, Ansible, .gitea/workflows           |
+|                                                |
+| Gitea organization secrets:                    |
+| VAULT_ADDR                                     |
+| VAULT_ROLE_ID                                  |
+| VAULT_SECRET_ID                                |
++------------------------+-----------------------+
+                         |
+                         v
++------------------------------------------------+
+| Gitea Act Runner                               |
+| Executes Gitea Actions workflows               |
+| Authenticates to OpenBao using AppRole         |
++------------------------+-----------------------+
+                         |
+                         | OpenBao KV v2 reads
+                         v
++------------------------------------------------+
+| OpenBao                                        |
+| homelab/data/lxd                               |
+| homelab/data/seaweed                           |
+| homelab/data/ansible                           |
++------------------------+-----------------------+
+                         |
+             +-----------+------------+
+             |                        |
+             v                        v
++----------------------+   +----------------------+
+| SeaweedFS            |   | LXD host              |
+| S3-compatible        |   | LXD API               |
+| Terraform state      |   +----------+-----------+
++----------------------+              |
+                                      v
+                             +----------------------+
+                             | Ubuntu VM            |
+                             | cloud-init           |
+                             | ansible user / SSH   |
+                             +----------+-----------+
+                                        ^
+                                        |
+                                   Ansible
 ```
-### Infrastructure Archtecture - GHA - terraform - ansible - LXD - seaweed (S3) - openbao (vault)
 
-```
- Developer / GitHub Actions Runner
- ----main commands----
- terraform plan / apply
- ansible-playbook
- ---------------------
-
-
- Gitea / Developer
- ┌─────────────────────────────────────────┐
- │  Terraform, ansible                     │ ----------------------------(Org level secrets for openbao only)
- |  GHA workflows, roles                   │                      (VAULT_ADDR, VAULT_ROLE_ID, VAULT_SECRET_ID)
- └─────────────────┬───────────────────────┘
-                   │
-                   |
-                   |
-                   ▼
- ┌───────────────────────────────────────────┐
- │        Runner / Developer                 │  ----------------------- (Runner picks secrets from Openbao )
- |                                           |                                  homelab/data/lxd
- |       (Docker-based, LXD VM)              |                                  homelab/data/seaweed	
- |                                           |                                  homelab/data/ansible
- |                                           |                             
- |                                           |                            (Developer picks from env variables)
- |                                           |
- └───────┬───────────────────────────┬───────┘
-         │                           │
-         |                           |
-         |                           |
-Terraform│ plan / apply              │Ansible-playbook
-         |                           |
-         |                           |       
-         ▼                           |
- ┌─────────────────┐                 |               
- │      Seaweed    │                 |
- │    backend s3   │                 |
- │    (TF state)   │                 |
- └─────────────────┘                 |
-         │                           |      
-         │                           |
-         │                           |
- ┌─────────────────┐                 |               
- │   LXD / KVM     │                 |
- │  (localhost:    │                 |       
- │    8443)        │                 |      
- └─────────────────┘                 |
-         |                           |
-         |                           |
-         |                           |
- ┌─────────────────┐                 |       
- │  Target VM      │                 |      
- │  Ubuntu 26.04   │ +---------------+                   
- │With ansible user|
- └─────────────────┘
-
-```
 ---
 
 ## Prerequisites
 
 | Requirement | Notes |
 |---|---|
-| Ubuntu 24.04 host | LXD installed via snap, API at `https://localhost:8443` |
-| Gitea | Running at `http://gitea.local`, `admin` org |
-| Gitea Act Runner | Docker-based runner registered to the `admin` org |
-| Seaweed | S3-compatible state backend at `http://10.248.42.22:9000` |
-| Terraform ≥ 1.5 | Installed on the runner |
-| LXD TLS certificates | Client cert/key for runner-to-LXD authentication |
-| **OpenBao** *(default)* | Vault-compatible secrets manager — org secrets `VAULT_ADDR`, `VAULT_ROLE_ID`, `VAULT_SECRET_ID` configured |
-| **Gitea org secrets** *(alternate)* | `LXD_ADDRESS`, `LXD_CLIENT_CERT/KEY`, `S3_*`, `ANSIBLE_SSH_*` set at org level |
+| LXD host | LXD API reachable by the Gitea Act Runner; client certificate authentication is used by the Terraform workflows |
+| Gitea | Self-hosted Gitea instance; repository workflows are stored in `.gitea/workflows/` |
+| Gitea Act Runner | Runner registered and configured to execute Gitea Actions workflows |
+| OpenBao *(OpenBao strategy)* | KV v2 secrets and an AppRole configured for the runner |
+| SeaweedFS | S3-compatible endpoint reachable by the runner |
+| Terraform | Terraform CLI available in the runner environment |
+| Ansible | Ansible and `ansible-galaxy` available in the runner environment |
+| Supporting tools | `curl`, `jq`, `git`, and `nc`/netcat as required by the workflows |
+| GitHub | Optional backup mirror; GitHub Actions are not used as this repository's CI/CD platform |
 
 ---
 
 ## Quick Steps to Deploy a VM
 
-1. **Clone the repo and create a feature branch**
+1. **Clone the repository from Gitea and create a feature branch**
    ```bash
-   git clone http://gitea.local/admin/local-workflows-ansible-roles-modules.git
-   cd local-workflows-ansible-roles-modules
-   git checkout -b <env><vm_name>   # e.g. dev dev02
+   git clone http://gitea.local/admin/vm-deployment-reusable-galaxy-roles-modules.git
+   cd vm-deployment-reusable-galaxy-roles-modules
+   git checkout -b feature/<change-name>
    ```
 
-2. **Create a new `.tfvars` file** under `terraform/env/<env>/` — copy an existing one and adjust resources as needed (image, cpu, memory, disk)
+2. **Create or update a `.tfvars` file** under `terraform/env/<environment>/`. Start from `dev01.tfvars` or `prod01.tfvars` and adjust the VM configuration. Do not place private keys or other secrets in committed `.tfvars` files.
 
-3. **Run Terraform Check and Plan** via Gitea Actions — go to Actions → `Terraform Check` / `Terraform Plan`, select your feature branch, enter environment and VM name
+3. **Run the required Gitea Actions workflow** from the Gitea repository's Actions interface. The current deployment workflows accept an environment (`dev` or `prod`) and a VM name matching the corresponding `.tfvars` filename.
 
-4. **Run Ansible Check** via Gitea Actions — go to Actions → `Ansible Check`, select your feature branch to lint and syntax-check the playbook
+4. **Review linting and validation results.** The deployment workflows call shared lint workflows from `admin/reusable-linting`.
 
-5. **Open a PR and merge** to `main` — the Check workflows run automatically on the PR; merge once green
+5. **Deploy the VM** using the applicable Terraform apply workflow. Confirm that the selected environment and VM name match the intended `.tfvars` file.
 
-6. **Run Terraform Apply** via Gitea Actions — go to Actions → `Terraform Apply`, select `main` branch, enter environment and VM name; the VM is created on LXD
+6. **Configure the VM** using the applicable Ansible deploy workflow. The workflow reads the VM IP from Terraform state, waits for SSH, installs the Galaxy roles, and runs `ansible/playbook.yml`.
 
-7. **Run Ansible Deploy** via Gitea Actions — go to Actions → `Ansible Deploy`, select `main` branch, enter environment and VM name; Ansible roles (local + Galaxy) are applied to the live VM
+7. **Destroy the VM only when required.** Use the destroy workflow and provide the required `confirm_destroy` value of `yes`.
 
-8. **Run Terraform Destroy** (when done) via Gitea Actions — go to Actions → `Terraform Destroy`, select `main` branch, enter environment, VM name, and type `yes` to confirm
+> The repository currently contains manual-dispatch deployment workflows. Do not assume that the older `terraform-check`, `terraform-plan`, or `ansible-check` workflow files described in previous documentation still exist.
 
 ---
 
 ## Secrets & Variables
 
-This repo supports two secret management strategies. The caller workflows in `.gitea/workflows/` are pre-configured for the **default** (OpenBao/Vault) approach.
+The workflows support two secret-delivery approaches. Use the approach corresponding to the workflow you run.
 
-### Strategy 1 — OpenBao Vault ✅ Default
+### Strategy 1 — OpenBao
 
-Workflows call `admin/reusable-workflows-vault` and exchange AppRole credentials for short-lived tokens at runtime. Only three secrets need to be set at the Gitea org level:
+The OpenBao workflows authenticate with AppRole. Configure these Gitea Actions secrets:
 
 | Name | Type | Description |
 |---|---|---|
-| `VAULT_ADDR` | Secret | OpenBao server address (e.g. `http://10.x.x.x:8200`) |
-| `VAULT_ROLE_ID` | Secret | AppRole Role ID for CI login |
-| `VAULT_SECRET_ID` | Secret | AppRole Secret ID for CI login |
+| `VAULT_ADDR` | Secret | OpenBao server URL |
+| `VAULT_ROLE_ID` | Secret | AppRole Role ID |
+| `VAULT_SECRET_ID` | Secret | AppRole Secret ID |
 
-All other credentials (LXD certs, Seaweed keys, SSH keys) are stored **inside OpenBao** at the following KV v2 paths, and fetched at runtime by the reusable workflow:
+The workflows retrieve the following values from OpenBao KV v2:
 
-| Path | Keys stored |
+| OpenBao KV v2 path | Values used by automation |
 |---|---|
-| `homelab/data/lxd` | `address`, `client_cert`, `client_key`, `trust_password` |
-| `homelab/data/seaweed` | `endpoint`, `access_key`, `secret_key` |
-| `homelab/data/ansible` | `ssh_public_key`, `ssh_private_key` |
+| `homelab/data/lxd` | LXD address and client certificate/key values used by the Terraform deployment workflow |
+| `homelab/data/seaweed` | `endpoint`, `access_key`, `secret_key` for the SeaweedFS S3 backend |
+| `homelab/data/ansible` | `ssh_private_key` for Ansible SSH access; the stored public key may also be used by VM provisioning |
 
-### Strategy 2 — Repo-level Secrets 🔁 Alternate
+The Ansible OpenBao workflow logs in through `/v1/auth/approle/login`, obtains a client token, and reads the SeaweedFS and Ansible secrets at runtime. The AppRole credentials are the only OpenBao authentication values that need to be passed to that workflow as Gitea secrets.
 
-Workflows call `admin/reusable-workflows` and read secrets directly from Gitea. All secrets must be configured at the **Gitea org level**: `admin` → Settings → Secrets and Variables.
+### Strategy 2 — Gitea secrets
 
-| Name | Type | Used By | Description |
-|---|---|---|---|
-| `LXD_ADDRESS` | Secret | Terraform | LXD API host (e.g. `192.168.x.x`) |
-| `LXD_CLIENT_CERT` | Secret | Terraform | TLS client certificate (PEM) |
-| `LXD_CLIENT_KEY` | Secret | Terraform | TLS client key (PEM) |
-| `S3_ENDPOINT` | Secret | Terraform | Seaweed S3 API URL |
-| `S3_ACCESS_KEY` | Secret | Terraform | Seaweed access key |
-| `S3_SECRET_KEY` | Secret | Terraform | Seaweed secret key |
-| `ANSIBLE_SSH_PUBLIC_KEY` | Secret | Terraform | Injected into VM via cloud-init |
-| `ANSIBLE_SSH_PRIVATE_KEY` | Secret | Ansible | Used by runner to SSH into VM |
+The alternate workflows read credentials directly from Gitea Actions secrets. Configure the values required by the selected workflow:
 
-To switch to this strategy, update the `uses:` line in each caller workflow:
-```yaml
-# Default (OpenBao)
-uses: admin/reusable-workflows-vault/.gitea/workflows/reusable-terraform-plan.yml@main
+| Name | Description | Used for |
+|---|---|---|
+| `LXD_ADDRESS` | LXD API address | Terraform provider |
+| `LXD_CLIENT_CERT` | LXD client certificate | Terraform provider authentication |
+| `LXD_CLIENT_KEY` | LXD client private key | Terraform provider authentication |
+| `S3_ENDPOINT` | SeaweedFS S3 endpoint | Terraform backend and plan archive operations |
+| `S3_ACCESS_KEY` | SeaweedFS access key | S3 authentication |
+| `S3_SECRET_KEY` | SeaweedFS secret key | S3 authentication |
+| `ANSIBLE_SSH_PUBLIC_KEY` | SSH public key for the `ansible` account | Terraform/cloud-init VM provisioning |
+| `ANSIBLE_SSH_PRIVATE_KEY` | SSH private key for the `ansible` account | Ansible runner SSH access |
 
-# Alternate (repo secrets)
-uses: admin/reusable-workflows/.gitea/workflows/reusable-terraform-plan.yml@main
+The exact set of secrets required depends on the workflow. For example, the Ansible secrets workflow needs S3 credentials to read Terraform state and the Ansible private key to connect to the VM. Terraform apply and destroy workflows also need the LXD and public-key inputs.
+
+### Terraform and S3 backend settings
+
+The environment backend files contain an empty S3 backend declaration:
+
+```hcl
+terraform {
+  backend "s3" {}
+}
 ```
+
+The workflows generate a `backend.hcl` file at runtime. The current settings include:
+
+| Setting | Value |
+|---|---|
+| S3 bucket | `tfstate` |
+| Region | `us-east-1` |
+| State key | `state/<environment>/<vm_name>/terraform.tfstate` |
+| Endpoint | Retrieved from OpenBao or `S3_ENDPOINT` |
+| Path-style addressing | Enabled |
+| State locking | `use_lockfile = true` |
+
+Credentials are supplied through the standard AWS environment variables:
+
+```text
+AWS_ACCESS_KEY_ID
+AWS_SECRET_ACCESS_KEY
+AWS_DEFAULT_REGION
+```
+
+The endpoint and credentials are not stored in the backend configuration committed to the repository.
 
 ---
 
 ## Workflows
 
-All caller workflows live in `.gitea/workflows/` and delegate to one of the two reusable workflow repos. The `with:` inputs and `vault_path_*` parameters are the same regardless of which strategy is used.
+All repository caller workflows live in `.gitea/workflows/`. Gitea is the CI/CD platform; GitHub is only the backup mirror.
 
-### `terraform-check.yml` — Terraform Lint & Validate
-**Trigger:** Pull Request or `workflow_dispatch`
+The current repository contains the following workflow files:
 
-Runs on every PR to catch issues before merge. Steps:
-1. `terraform fmt -check -diff` — enforces canonical formatting across all `.tf` files
-2. `terraform init -backend=false` — validates config without a real backend
-3. `terraform validate` — checks HCL syntax and provider schema
-4. `tflint` — additional lint rules
+| Workflow file | Purpose |
+|---|---|
+| `ansible-deploy-openbao.yml` | Runs linting, retrieves runtime credentials from OpenBao, reads the VM IP from Terraform state, and deploys Ansible |
+| `ansible-deploy-secrets.yml` | Ansible deployment using Gitea Actions secrets |
+| `reusable-ansible-openbao.yml` | Calls the shared Ansible deployment workflow and passes OpenBao AppRole secrets |
+| `reusable-ansible-secrets.yml` | Ansible deployment caller for the Gitea-secrets approach |
+| `reusable-apply-openbao.yml` | Reusable Terraform apply caller using OpenBao credentials |
+| `reusable-apply-secret.yaml` | Reusable Terraform apply caller using Gitea secrets |
+| `reusable-destroy.yaml` | Reusable destroy workflow/caller |
+| `terraform-apply-openbao.yml` | Terraform apply workflow using OpenBao |
+| `terraform-apply-secrets.yml` | Terraform apply workflow using Gitea secrets |
+| `terraform-destroy.yaml` | Terraform destroy workflow with a confirmation gate and saved plan archive |
 
-> No secrets required. Safe to run on any branch.
+### Shared lint workflows
 
----
+The OpenBao Ansible deployment workflow calls shared lint workflows from:
 
-### `terraform-plan.yml` — Terraform Plan
+```yaml
+uses: admin/reusable-linting/.gitea/workflows/lint.yaml@main
+uses: admin/reusable-linting/.gitea/workflows/terraform_lint.yaml@main
+uses: admin/reusable-linting/.gitea/workflows/ansible_lint.yaml@main
+```
+
+These are Gitea reusable workflow references. They are not GitHub Actions workflow references.
+
+### `ansible-deploy-openbao.yml` — Ansible Deploy
+
 **Trigger:** `workflow_dispatch`
 
 Inputs:
+
 | Input | Description | Example |
 |---|---|---|
-| `environment` | Must match env folder name | `dev` or `prod` |
-| `vm_name` | Must match a `.tfvars` filename | `dev01`, `prod02` |
+| `environment` | Environment directory | `dev` or `prod` |
+| `vm_name` | Must match a `.tfvars` filename | `dev01`, `prod01` |
 
-Steps:
-1. Validates environment input (only `dev` / `prod` allowed)
-2. Fetches secrets from OpenBao *(default)* or reads from Gitea org secrets *(alternate)*
-3. Resolves `tfvars_file` and `state_key` paths from inputs
-4. Writes LXD TLS certs to `~/.config/lxc/`
-5. `terraform init` against Seaweed backend, working in `terraform/env/<env>/`
-6. `terraform validate`
-7. `terraform plan` with the resolved `.tfvars` file
+The workflow:
 
----
+1. Validates that the requested `.tfvars` file exists.
+2. Calls the shared YAML, Terraform, and Ansible lint workflows.
+3. Installs roles listed in `ansible/requirements.yml`.
+4. Authenticates to OpenBao using AppRole.
+5. Retrieves SeaweedFS S3 credentials and the Ansible SSH private key.
+6. Generates the S3 backend configuration and initializes Terraform.
+7. Reads `vm_ip` from Terraform output.
+8. Waits for SSH connectivity.
+9. Creates an inventory file and runs `ansible/playbook.yml`.
 
-### `terraform-apply.yml` — Terraform Apply
+### `ansible-deploy-secrets.yml` — Ansible Deploy with Gitea Secrets
+
 **Trigger:** `workflow_dispatch`
 
-Same inputs as Plan. Runs `terraform apply -auto-approve` after init. VM name is constructed inside the `lxd-vm` module as: `<environment>-<os_type>-<vm_name>` (e.g. `prod-ubuntu-vm-prod02`).
+Uses the same environment and VM-name inputs. Instead of retrieving credentials from OpenBao, it reads the S3 endpoint and keys and the Ansible SSH private key from Gitea Actions secrets. It then initializes the backend, reads the VM IP, waits for SSH, creates an inventory file, and runs the Ansible playbook.
 
----
+### `terraform-apply-openbao.yml` and `terraform-apply-secrets.yml` — Terraform Apply
 
-### `terraform-destroy.yml` — Terraform Destroy
 **Trigger:** `workflow_dispatch`
 
-Inputs:
-| Input | Description |
-|---|---|
-| `environment` | `dev` or `prod` |
-| `vm_name` | VM to destroy |
-| `confirm_destroy` | Must type `yes` — hard gate before destroy runs |
+These workflows apply the Terraform configuration for the selected environment and VM. The OpenBao variant obtains required credentials through OpenBao; the secrets variant reads the corresponding values from Gitea Actions secrets.
 
-Includes a safety check step that validates the confirmation before proceeding.
+The environment directory and state key are derived from the workflow inputs:
 
----
+```text
+Working directory: terraform/env/<environment>
+TFVARS file:       <vm_name>.tfvars
+State key:         state/<environment>/<vm_name>/terraform.tfstate
+```
 
-### `ansible-check.yml` — Ansible Lint & Syntax Check
-**Trigger:** Pull Request or `workflow_dispatch`
+### `reusable-apply-openbao.yml` and `reusable-apply-secret.yaml` — Reusable Apply Callers
 
-1. Installs Ansible and `ansible-lint`
-2. Installs Galaxy roles from `ansible/requirements.yml` (if present)
-3. Runs `ansible-lint ansible/playbook.yml`
-4. Runs `ansible-playbook --syntax-check`
+These files provide reusable/caller workflow entry points for the OpenBao and Gitea-secrets deployment paths. They pass the deployment inputs and relevant secrets to shared workflows.
 
-> No live VM required. Safe static analysis only.
+### `terraform-destroy.yaml` — Terraform Destroy
 
----
-
-### `ansible-deploy.yml` — Ansible Deploy
 **Trigger:** `workflow_dispatch`
 
 Inputs:
+
 | Input | Description |
 |---|---|
 | `environment` | `dev` or `prod` |
-| `vm_name` | Target VM name |
+| `vm_name` | VM whose state and `.tfvars` file are selected |
+| `confirm_destroy` | Must be exactly `yes` to proceed |
 
-Steps:
-1. Validates environment
-2. Fetches secrets from OpenBao *(default)* or org secrets *(alternate)*
-3. Inits Terraform against Seaweed to read existing state
-4. Reads VM IP from `terraform output -raw vm_ip`
-5. Installs Galaxy roles from `ansible/requirements.yml`
-6. Polls SSH port (up to 200s) until the VM is reachable
-7. Writes `ANSIBLE_SSH_PRIVATE_KEY` to `~/.ssh/id_rsa`
-8. Generates an inline inventory targeting the VM
-9. Runs `ansible/playbook.yml` (applies local roles and Galaxy roles)
+The workflow:
+
+1. Checks the confirmation value and validates the `.tfvars` file.
+2. Initializes Terraform using the VM-specific state key.
+3. Creates and displays a destroy plan.
+4. Archives the plan and Terraform lock file.
+5. Uploads the archive to SeaweedFS.
+6. In the destroy job, downloads and extracts the saved plan.
+7. Applies the saved plan and removes the uploaded archive after success.
+
+Plan archives use the following object path pattern:
+
+```text
+tfstate/plan/<environment>/<vm_name>/<vm_name>.tgz
+```
+
+### `reusable-destroy.yaml` — Reusable Destroy Workflow
+
+This workflow file is part of the repository's reusable destroy workflow set. Review its current inputs and caller relationship before changing the destroy workflow contract.
 
 ---
 
@@ -427,14 +458,16 @@ Steps:
 
 ### Module Strategy
 
-Each environment root module (`terraform/env/<env>/main.tf`) calls the `lxd-vm` module. You choose which module source to use:
+Each environment root module (`terraform/env/<environment>/main.tf`) calls the `lxd-vm` module.
 
-**Default — Reusable module from `admin/reusable-modules`:**
+**Current active configuration — local module:**
+
 ```hcl
 module "vm" {
-  source = "git::http://gitea.local/admin/reusable-modules.git//modules/lxd-vm?ref=main"
+  source = "../../modules/lxd-vm"
 
   vm_name                = var.vm_name
+  domain                 = var.domain
   os_type                = var.os_type
   environment            = var.environment
   ansible_ssh_public_key = var.ansible_ssh_public_key
@@ -445,76 +478,91 @@ module "vm" {
   disk_size              = var.disk_size
   cpu_count              = var.cpu_count
   memory_size            = var.memory_size
+  nameservers            = var.nameservers
+  static_ip              = var.static_ip
+  gateway                = var.gateway
 }
 ```
 
-**Local module — for customisation:**
+Both `dev/main.tf` and `prod/main.tf` currently use this local module path.
+
+**Alternative — reusable module from Gitea:**
+
+The following source is present as a commented-out option in both environment configurations:
+
 ```hcl
-module "vm" {
-  source = "../../modules/lxd-vm"   # local path inside this repo
-
-  # same inputs as above
-}
+source = "git::http://gitea.local/admin/reusable-modules.git//modules/lxd-vm?ref=main"
 ```
 
-Use the local module when you need to modify cloud-init behaviour, add new LXD device types, or iterate on the module without affecting other repos. Once stable, the changes can be promoted back to `reusable-modules`.
+To use the shared module, deliberately switch the `source` value in the environment's `main.tf` and verify that the shared module's inputs and outputs remain compatible. The active configuration should be treated as the source of truth.
+
+### VM Configuration
+
+The environment `.tfvars` files define VM sizing and platform values. The module accepts:
+
+- `vm_name`, `environment`, and `os_type` for VM naming.
+- `domain` for the VM DNS domain.
+- `image`, `network`, and `storage_pool` for the LXD instance.
+- `disk_size`, `cpu_count`, and `memory_size` for resource sizing.
+- Optional `static_ip`, `gateway`, and `nameservers` for static network configuration.
+- `lxd_address` and `ansible_ssh_public_key` as injected Terraform variables.
+
+The current example files use the Ubuntu 26.04 VM image, `lxdbr0`, the `default` storage pool, a 10 GiB disk, 2 CPUs, and 2 GiB memory.
 
 ### VM Naming Convention
 
-VM names are constructed inside the module's `locals` block:
+The module constructs the VM name from the environment, OS type, and VM name:
 
-```
+```text
 <environment>-<os_type>-<vm_name>
 ```
 
-Examples:
-- `dev-ubuntu-vm-dev01`
-- `prod-ubuntu-vm-prod02`
+For example:
 
-`os_type` and `vm_name` come from the `.tfvars` file; `environment` is injected via `TF_VAR_environment` from the workflow input.
+```text
+dev-ubuntu-vm-dev01
+prod-ubuntu-vm-prod01
+```
 
 ### State Backend Path
 
-State is stored in Seaweed at:
-```
-s3://terraform-state/state/<environment>/<vm_name>/terraform.tfstate
+Terraform state is stored in the SeaweedFS S3-compatible backend:
+
+```text
+s3://tfstate/state/<environment>/<vm_name>/terraform.tfstate
 ```
 
-Each VM gets its own isolated state file.
+Each VM has an independent state key. This keeps the state for one VM separate from other VMs and environments.
 
 ### cloud-init
 
-The `cloud-init/user-data.yaml` template (in `lxd-vm` module) is rendered by Terraform's `templatefile()`. It:
-- Sets hostname to the full instance name
-- Configures DHCP on `enp5s0` via netplan
-- Creates an `ansible` user with SSH key auth and passwordless sudo
-- Installs base packages (curl, wget, git, python3, openssh-server)
-- Hardens SSH (disables password auth and root login)
+The `terraform/modules/lxd-vm/cloud-init/` templates are used to configure the VM at creation time. The module includes:
+
+- `user-data.yaml` for cloud-init user and system configuration.
+- `network-config.yaml.tftpl` for templated network configuration.
+
+The cloud-init configuration creates the `ansible` user and configures SSH access using the public key supplied to Terraform. The VM is then available for Ansible configuration.
 
 ### tfvars Files
 
-Each VM has a dedicated `.tfvars` file under `terraform/env/<env>/`. Sensitive values (`lxd_address`, `ansible_ssh_public_key`) are **never** stored in tfvars — they are injected as `TF_VAR_*` environment variables from OpenBao or Gitea secrets.
+Each environment has an example variable file:
 
-Example (`dev01.tfvars`):
-```hcl
-image        = "ubuntu-26.04-vm""
-os_type      = "ubuntu-vm"
-network      = "lxdbr0"
-storage_pool = "default"
-disk_size    = "10GiB"
-cpu_count    = 2
-memory_size  = "2GiB"
-```
+- `terraform/env/dev/dev01.tfvars`
+- `terraform/env/prod/prod01.tfvars`
+
+The development example uses DHCP by leaving `static_ip` unset. The production example demonstrates static IPv4 configuration with `static_ip`, `gateway`, and `nameservers`.
+
+Do not commit private keys, access keys, or other secret values in `.tfvars` files. Supply sensitive values through the selected Gitea secrets or OpenBao workflow path.
 
 ---
 
 ## Ansible: Playbook & Roles
 
-This repo uses a **hybrid role strategy**: a mix of **local roles** (version-controlled here) and **self-hosted Ansible Galaxy roles** (sourced from `gitea.local` at deploy time).
+This repository uses a hybrid Ansible role strategy: local roles are maintained in this repository, while reusable utility roles are installed from self-hosted Gitea repositories.
 
 ### Inventory
 
-`ansible/inventory.yml` is dynamic — the VM IP is passed in via the `VM_IP` environment variable set by the `ansible-deploy` workflow after reading Terraform output:
+`ansible/inventory.yml` reads the target VM address from the `VM_IP` environment variable:
 
 ```yaml
 all:
@@ -525,24 +573,27 @@ all:
           ansible_host: "{{ lookup('env', 'VM_IP') }}"
 ```
 
+The deployment workflows currently generate a temporary inventory after obtaining the VM IP from Terraform output.
+
 ### Playbook
 
-`ansible/playbook.yml` applies roles in sequence — local roles first, then Galaxy roles:
+`ansible/playbook.yml` runs the roles in this order:
 
-| Role | Source | Tags | What it does |
+| Role | Source | Tag | Purpose |
 |---|---|---|---|
-| `common` | Local (`ansible/roles/common/`) | `common` | Updates apt cache, installs base packages |
-| `docker` | Local (`ansible/roles/docker/`) | `docker` | Docker CE from upstream repo, daemon enabled |
-| `curl` | Galaxy (`gitea.local/admin/reusable-ansible-galaxy-role-curl`) | `curl` | Installs curl, configurable via `curl_state` |
-| `vim` | Galaxy (`gitea.local/admin/reusable-ansible-galaxy-role-vim`) | `vim` | Installs vim, configurable via `vim_state` |
-| `htop` | Galaxy (`gitea.local/admin/reusable-ansible-galaxy-role-htop`) | `htop` | Installs htop, configurable via `htop_state` |
+| `common` | Local: `ansible/roles/common/` | `common` | Base operating-system configuration |
+| `docker` | Local: `ansible/roles/docker/` | `docker` | Docker configuration |
+| `curl` | Gitea Galaxy role | `curl` | Installs/configures curl |
+| `vim` | Gitea Galaxy role | `vim` | Installs/configures vim |
+| `htop` | Gitea Galaxy role | `htop` | Installs/configures htop |
+
+The playbook runs with privilege escalation (`become: true`) and gathers facts.
 
 ### Galaxy Roles (`ansible/requirements.yml`)
 
-Galaxy roles are sourced from self-hosted Gitea repos. The `ansible-deploy` workflow (and `ansible-check`) runs `ansible-galaxy role install` before executing the playbook:
+The reusable roles are sourced from Gitea:
 
 ```yaml
-# ansible/requirements.yml
 roles:
   - name: curl
     src: http://gitea.local/admin/reusable-ansible-galaxy-role-curl.git
@@ -560,124 +611,164 @@ roles:
     version: main
 ```
 
-Galaxy roles follow a standard structure (`tasks/main.yml`, `defaults/main.yml`, `meta/main.yml`) and expose configurable variables (e.g. `curl_state: absent` to uninstall). They are pinned to `main` — update `version:` to pin to a tag or commit for production stability.
+Install them with:
+
+```bash
+ansible-galaxy role install --force -r ansible/requirements.yml
+```
+
+The roles currently track the `main` branch. For more controlled releases, use version tags or commit references after confirming that the roles support them.
 
 ### Local Roles
 
-Local roles live under `ansible/roles/` and are not managed by Galaxy. Use local roles for:
-- adminstructure concerns that are tightly coupled to this repo (e.g. Docker, base config)
-- Roles in active development before publishing to the self-hosted Galaxy server
-- Roles that should not be shared across repos
+Local roles are maintained under `ansible/roles/`:
+
+- `common`: common VM configuration.
+- `docker`: Docker installation and configuration.
+
+Use local roles for configuration that is specific to this VM deployment repository. Use reusable Gitea Galaxy roles for functionality shared across multiple repositories.
 
 ---
 
 ## End-to-End Deployment Flow
 
-```
-1. Create / edit a .tfvars file under terraform/env/<env>/
-2. Open a PR → terraform-check + ansible-check run automatically
-   └─ Galaxy roles installed from gitea.local during ansible-check
-3. Merge to main
-4. Manually trigger terraform-plan  →  review output
-5. Manually trigger terraform-apply →  VM is created via LXD
-   └─ lxd-vm module: reusable-modules (default) or local modules
-   └─ cloud-init configures ansible user, SSH, base packages on first boot
-6. Manually trigger ansible-deploy  →  Ansible roles applied to the live VM
-   └─ Galaxy roles installed: curl, vim, htop (from gitea.local Galaxy repos)
-   └─ Local roles: common (base packages), docker (Docker CE)
+```text
+1. Create or edit a .tfvars file under terraform/env/<environment>/
+2. Push the change to the Gitea repository
+3. Run the appropriate Gitea Actions workflow
+   └─ Shared lint workflows are called where configured
+4. Select the environment and VM name
+5. Workflow retrieves credentials from OpenBao or Gitea secrets
+6. Terraform initializes the SeaweedFS backend
+   └─ state/<environment>/<vm_name>/terraform.tfstate
+7. Terraform applies the LXD VM configuration
+   └─ local terraform/modules/lxd-vm module is active
+8. cloud-init prepares the VM and Ansible SSH account
+9. Ansible deployment reads the VM IP from Terraform state
+   └─ waits for SSH and installs roles from ansible/requirements.yml
+10. ansible/playbook.yml applies local and reusable roles
 ```
 
 ---
 
 ## Local Usage
 
+The following is a general local execution outline. Provide the same backend and Terraform variables that the Gitea workflow normally supplies.
+
 ```bash
-# 1. Copy a tfvars example and fill in secrets locally
+# 1. Copy an environment example
 cp terraform/env/dev/dev01.tfvars terraform/env/dev/dev02.tfvars
 
-# 2. Init with Seaweed backend (from the env directory)
-cd terraform/env/dev
-terraform init \
-  -backend-config="endpoint=http://10.248.42.22:9000" \
-  -backend-config="bucket=terraform-state" \
-  -backend-config="key=state/dev/dev02/terraform.tfstate" \
-  -backend-config="region=us-east-1" \
-  -backend-config="access_key=<key>" \
-  -backend-config="secret_key=<secret>" \
-  -backend-config="skip_credentials_validation=true" \
-  -backend-config="skip_metadata_api_check=true" \
-  -backend-config="skip_requesting_account_id=true" \
-  -backend-config="force_path_style=true"
-
-# 3. Export required TF_VAR_ secrets
-export TF_VAR_lxd_address="<lxd-host-ip>"
+# 2. Set the required Terraform variables
+export TF_VAR_lxd_address="https://<lxd-host>:8443"
 export TF_VAR_ansible_ssh_public_key="ssh-ed25519 AAAA..."
 export TF_VAR_environment="dev"
 export TF_VAR_vm_name="dev02"
-export AWS_ACCESS_KEY_ID: S3_ACCESS_KEY value
-export AWS_SECRET_ACCESS_KEY: S3_SECRET_KEY value
-export AWS_DEFAULT_REGION: us-east-1
 
-# 4. Plan and apply
+# 3. Export SeaweedFS credentials
+export AWS_ACCESS_KEY_ID="<S3 access key>"
+export AWS_SECRET_ACCESS_KEY="<S3 secret key>"
+export AWS_DEFAULT_REGION="us-east-1"
+
+# 4. Initialize Terraform from the environment directory
+cd terraform/env/dev
+
+cat > backend.hcl <<'EOF'
+bucket = "tfstate"
+key    = "state/dev/dev02/terraform.tfstate"
+region = "us-east-1"
+
+endpoints = { s3 = "<SeaweedFS S3 endpoint>" }
+
+use_path_style              = true
+use_lockfile                = true
+skip_credentials_validation = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
+skip_region_validation      = true
+skip_s3_checksum            = true
+EOF
+
+terraform init -backend-config=backend.hcl
+
+# 5. Plan and apply
 terraform plan -var-file="dev02.tfvars"
 terraform apply -var-file="dev02.tfvars"
 
-# 5. Get SSH command
-terraform output ansible_ssh_command
+# 6. Read the VM IP
+terraform output -raw vm_ip
 
-# 6. Install Galaxy roles locally
-ansible-galaxy role install -r ansible/requirements.yml
+# 7. Install reusable Ansible roles from Gitea
+ansible-galaxy role install --force -r ../../../ansible/requirements.yml
 
-# 7. Run Ansible manually
-VM_IP=$(terraform output -raw vm_ip)
-ansible-playbook -i "$VM_IP," \
+# 8. Run Ansible
+export VM_IP="$(terraform output -raw vm_ip)"
+ansible-playbook \
+  -i ../../../ansible/inventory.yml \
+  ../../../ansible/playbook.yml \
   -u ansible \
-  --private-key ~/.ssh/ansible_id_ed25519 \
-  ../../../ansible/playbook.yml
+  --private-key ~/.ssh/id_ed25519
 ```
+
+For local Ansible execution, ensure the `ansible` user has the matching public key installed on the VM and that the private key is available locally with restrictive file permissions.
 
 ---
 
 ## Destroying a VM
 
-Via Gitea UI: trigger `terraform-destroy.yml`, enter environment, VM name, and type `yes` to confirm.
+Use the Gitea Actions `terraform-destroy.yaml` workflow when you want the workflow to create, preserve, and apply a destroy plan. The workflow requires:
 
-Locally:
+- `environment`: `dev` or `prod`
+- `vm_name`: the VM whose `.tfvars` file and state key should be used
+- `confirm_destroy`: exactly `yes`
+
+The workflow uploads the generated plan archive to SeaweedFS, downloads it in the destroy job, applies the saved plan, and removes the archive after success.
+
+For a local destroy, initialize the correct backend and run:
+
 ```bash
 cd terraform/env/dev
 terraform destroy -var-file="dev02.tfvars"
 ```
 
+Always verify the selected environment, VM name, and state key before destroying infrastructure.
+
 ---
 
 ## Design Notes
 
-This repo is the **client** of the homelab shared adminstructure stack. It calls shared components and avoids duplicating logic:
+This repository is a client of the shared Gitea automation and infrastructure components. The repository owns its environment configuration and local Terraform module, while reusable workflows and Ansible Galaxy roles are sourced from shared Gitea repositories.
 
-| Concern | Default | Local fallback |
+| Concern | Current configuration | Alternative / notes |
 |---|---|---|
-| **Workflows** | `admin/reusable-workflows-vault` (OpenBao secrets) | `admin/reusable-workflows` (org secrets) |
-| **Terraform module** | `admin/reusable-modules` via `git::http://` | `terraform/modules/lxd-vm/` (in-repo copy) |
-| **Ansible Galaxy roles** | Self-hosted Gitea Galaxy repos | `ansible/roles/` (local, in-repo) |
-| **Secrets** | OpenBao KV v2 (`homelab/data/*`) | Gitea org-level secrets |
+| **CI/CD** | Gitea Actions in `.gitea/workflows/` | GitHub is a backup mirror, not the workflow execution platform |
+| **Lint workflows** | `admin/reusable-linting` | Shared reusable Gitea workflows |
+| **Terraform module** | `terraform/modules/lxd-vm/` | Reusable Gitea module reference is currently commented out |
+| **Ansible roles** | Local `common` and `docker`; Gitea Galaxy `curl`, `vim`, `htop` | Install Galaxy roles from `ansible/requirements.yml` |
+| **Secrets** | OpenBao KV v2 or Gitea Actions secrets | Select the workflow matching the credential strategy |
+| **Terraform state** | SeaweedFS S3-compatible backend, bucket `tfstate` | One state key per environment and VM |
 
-**When to use the local module instead of `reusable-modules`:**
-Switch `source` in `main.tf` from the Gitea `git::http://` reference to `../../modules/lxd-vm` when you need to customise cloud-init or add LXD-specific device config that shouldn't affect other repos. The local copy in `terraform/modules/lxd-vm/` is always kept in sync with `reusable-modules` as a starting point.
+**When to use the reusable Terraform module:**
+
+The environment `main.tf` files currently use the in-repository module at `../../modules/lxd-vm`. The reusable Gitea module source is present as a commented-out line. Switch to the reusable module only when you intentionally want to consume the shared module and have checked that its interface matches the environment configuration.
 
 **When to use local Ansible roles instead of Galaxy:**
-The `common` and `docker` roles are local because they're admin-lifecycle concerns (base OS setup, container runtime) that are closely tied to how this repo provisions VMs. Utility tool roles (curl, vim, htop) are better suited to Galaxy because they're stateless, independently testable, and reusable across many repos.
+
+Keep roles such as `common` and `docker` local when they are tightly coupled to this repository's VM lifecycle. Use Gitea Galaxy roles for reusable utilities that are shared across projects.
 
 **Natural evolution paths when ready to scale:**
-- Promote local roles to dedicated Galaxy repos under `admin` org
-- Add a `staging` environment by duplicating `terraform/env/dev/` and adding `vault_path_*` inputs
-- Pin Galaxy role `version:` fields to git tags for production deployments
-- Replace AppRole auth with short-lived tokens from OpenBao's Kubernetes or JWT auth methods
+
+- Pin reusable Ansible roles to release tags or commit references instead of tracking `main`.
+- Promote additional stable local roles into dedicated Gitea Galaxy repositories.
+- Move additional Terraform functionality into shared modules when there is a clear reuse case.
+- Keep OpenBao as the central source for infrastructure credentials and minimize long-lived secrets in Gitea.
+- Keep GitHub synchronized as a backup mirror while continuing to run CI/CD from Gitea.
 
 ---
 ## adminstructure Created and Maintained By
 
 **Ali Ahmed**  
-Building adminstructure, automation, and DevOps workflows  
+Building adminstructure, automation, and DevOps workflows
 
 **Contact**
 
